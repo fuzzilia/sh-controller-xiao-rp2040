@@ -1,0 +1,4 @@
+#ifndef SH_CONTROLLER_FLASH_H_
+#define SH_CONTROLLER_FLASH_H_
+
+#endif // SH_CONTROLLER_FLASH_H_

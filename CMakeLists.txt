@@ -16,8 +16,10 @@ set(TINYUSB_FAMILY_PROJECT_NAME_PREFIX "tinyusb_dev_")
 add_executable(sh_controller_xiao_rp2040)
 
 target_sources(sh_controller_xiao_rp2040 PUBLIC
-        ${CMAKE_CURRENT_LIST_DIR}/main.c
+        ${CMAKE_CURRENT_LIST_DIR}/main.cpp
         ${CMAKE_CURRENT_LIST_DIR}/usb_descriptors.c
+        ${CMAKE_CURRENT_LIST_DIR}/Hid.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/Flash.cpp
 )
 
 target_include_directories(sh_controller_xiao_rp2040 PUBLIC ${CMAKE_CURRENT_LIST_DIR})
