@@ -7,12 +7,15 @@
 #include "pico/stdlib.h"
 #include "tusb.h"
 
-#include <hardware/flash.h>
 #include <iomanip>
 #include <sstream>
 
+#include "Flash.h"
 #include "Hid.h"
+#include "Input.h"
+#include "SHController.h"
 #include "usb_descriptors.h"
+#include <queue>
 
 const uint BLUE_LED_PIN = 25;
 const uint GREEN_LED_PIN = 16;
@@ -20,7 +23,23 @@ const uint RED_LED_PIN = 17;
 #define LED_ON 0
 #define LED_OFF 1
 
+static SHController *shController = nullptr;
+static std::queue<KeyboardValue> sendingKeys;
+
 void main_task();
+void SendKeyTask();
+SettingSaveResult OnSaveSettings(uint8_t *buffer, uint16_t size);
+void OnShowSetting();
+
+void PrintInput() {
+    std::ostringstream stream;
+
+    stream << "Input : ";
+    for (int i = 0; i < 10; i++) {
+        stream << ButtonIsOn(i) ? 1 : 0;
+    }
+    DebugPrint(stream.str());
+}
 
 int main(void) {
     // bi_decl(bi_program_description("This is a test binary."));
@@ -37,13 +56,20 @@ int main(void) {
     gpio_put(RED_LED_PIN, LED_OFF);
     gpio_put(BLUE_LED_PIN, LED_OFF);
     gpio_put(GREEN_LED_PIN, LED_OFF);
+    InitializeInput();
+
+    RegisterSetSettingCallback(OnSaveSettings);
+    RegisterShowCurrentSettingCallback(OnShowSetting);
+
+    auto config = LoadConfig();
+    shController =
+        new SHController(std::move(config), ButtonIsOn, StickValue, nullptr);
 
     // gpio_put(GREEN_LED_PIN, LED_ON);
     // sleep_ms(250);
     // gpio_put(GREEN_LED_PIN, LED_OFF);
 
-    // puts("Start!\n");
-
+    uint loopCounter = 0;
     while (1) {
         // gpio_put(RED_LED_PIN, LED_ON);
         // sleep_ms(250);
@@ -51,46 +77,35 @@ int main(void) {
         // puts("Hello World\n");
         // sleep_ms(250);
         tud_task();
-        main_task();
+        RefreshInput();
         CustomHidTask();
+        shController->tick(sendingKeys);
+        SendKeyTask();
+
+        // if (loopCounter % 30 == 0) {
+        //     PrintInput();
+        // }
+        loopCounter++;
     }
 }
 
-void main_task() {
-    const uint32_t interval_ms = 10;
-    static uint32_t start_ms = 0;
-    if (board_millis() - start_ms < interval_ms) {
-        return;
+void SendKeyTask() {
+    if (!sendingKeys.empty()) {
+        if (SendKey(sendingKeys.front())) {
+            sendingKeys.pop();
+        }
     }
+}
 
-    static bool last_is_pushed = false;
-    bool const is_pushed = board_button_read();
-    // gpio_put(GREEN_LED_PIN, is_pushed ? LED_ON : LED_OFF);
-    if (last_is_pushed == is_pushed) {
-        return;
-    }
-    last_is_pushed = is_pushed;
+SettingSaveResult OnSaveSettings(uint8_t *buffer, uint16_t size) {
+    return SaveConfig(buffer, size);
+}
 
-    if (tud_suspended()) {
-        tud_remote_wakeup();
-        return;
-    }
-
-    if (!tud_hid_ready()) {
-        return;
-    }
-
-    uint8_t keycode[6] = {0};
-    // gpio_put(RED_LED_PIN, is_pushed ? LED_ON : LED_OFF);
-    if (is_pushed) {
-        keycode[0] = HID_KEY_A;
-    }
-    gpio_put(GREEN_LED_PIN, is_pushed ? LED_ON : LED_OFF);
-    // tud_hid_keyboard_report(REPORT_ID_KEYBOARD, 0, keycode);
-
-    if (is_pushed) {
-        DebugPrint("Hello world.");
+void OnShowSetting() {
+    if (shController) {
+        DebugPrint(shController->config().ToString());
     } else {
-        // DebugPrint(DumpFlash(0x01F0));
+        auto config = LoadConfig();
+        DebugPrint(config->ToString());
     }
 }

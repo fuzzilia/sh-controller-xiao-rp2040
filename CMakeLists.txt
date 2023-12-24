@@ -20,16 +20,23 @@ target_sources(sh_controller_xiao_rp2040 PUBLIC
         ${CMAKE_CURRENT_LIST_DIR}/usb_descriptors.c
         ${CMAKE_CURRENT_LIST_DIR}/Hid.cpp
         ${CMAKE_CURRENT_LIST_DIR}/Flash.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/Input.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/src/lib/SHConfig.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/src/lib/SHController.cpp
 )
 
-target_include_directories(sh_controller_xiao_rp2040 PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_include_directories(sh_controller_xiao_rp2040 PUBLIC 
+        ${CMAKE_CURRENT_LIST_DIR} 
+        ${CMAKE_CURRENT_LIST_DIR}/src
+        ${CMAKE_CURRENT_LIST_DIR}/src/lib
+)
 
 pico_enable_stdio_usb(sh_controller_xiao_rp2040 1)
 pico_enable_stdio_uart(sh_controller_xiao_rp2040 0)
 
 pico_add_extra_outputs(sh_controller_xiao_rp2040)
 
-target_link_libraries(sh_controller_xiao_rp2040 PUBLIC pico_stdlib pico_unique_id tinyusb_device tinyusb_board)
+target_link_libraries(sh_controller_xiao_rp2040 PUBLIC pico_stdlib pico_unique_id tinyusb_device tinyusb_board hardware_i2c hardware_flash hardware_sync)
 
 # Make sure TinyUSB can find tusb_config.h
 

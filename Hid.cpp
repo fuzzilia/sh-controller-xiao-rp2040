@@ -7,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "bsp/board.h"
 #include "pico/binary_info.h"
 #include "pico/stdlib.h"
 #include "tusb.h"
@@ -25,44 +24,104 @@ enum class RequestPacketType {
     Echo,
     DumpFlash,
     SaveSettings,
+    ShowSettings,
+};
+
+enum class SettingPacketType {
+    Data,
+    Header,
+};
+
+enum class SettingReplyType {
+    None,
+    InvalidState,
+    PacketReceived,
+    Complete,
+    InvalidPacketData,
+    InvalidPacketOrder,
+    InvalidSetting,
+    Unknown,
 };
 
 #define DEBUG_MESSAGE_CHUNK_SIZE 16
+#define SETTING_DATA_CHUNK_SIZE 16
+
+uint8_t receivingSettingBuffer[512];
+int receivedSettingChunkCount = 0;
+int receivingSettingSize = 0;
 
 static void SendDebugMessage();
 static std::string DumpFlash();
+static void ReplyForSaveSetting(SettingReplyType type, uint8_t errorCode);
 
 static std::list<std::string> debugPrintMessages;
-static int debugPrintMessageSendingIndex = 0;
 static int16_t dumpBufferBlock = -1;
 
+static SetSettingCallback setSettingCallback = nullptr;
+static ShowCurrentSettingCallback showCurrentSettingCallback = nullptr;
+
+bool SendKey(KeyboardValue key) {
+    if (tud_suspended()) {
+        tud_remote_wakeup();
+        return false;
+    }
+
+    if (!tud_hid_ready()) {
+        return false;
+    }
+
+    uint8_t keycode[6] = {0};
+    keycode[0] = key.keyCode();
+    tud_hid_keyboard_report(REPORT_ID_KEYBOARD, key.modifier(), keycode);
+    return true;
+}
+
 void DebugPrint(const std::string &message) {
+    if (debugPrintMessages.size() > 10) {
+        debugPrintMessages.pop_front();
+    }
     debugPrintMessages.push_back(message);
     SendDebugMessage();
 }
 
 static void SendDebugMessage() {
-    if (debugPrintMessages.empty()) {
+    static int sendingIndex = 0;
+    static std::string sendingMessage;
+    if (debugPrintMessages.empty() && sendingIndex == 0) {
         return;
     }
-    uint8_t buffer[CUSTOM_REPORT_SIZE];
-    memset(buffer, 0, sizeof(buffer));
-    auto &message = debugPrintMessages.front();
-    int messageStartIndex =
-        debugPrintMessageSendingIndex * DEBUG_MESSAGE_CHUNK_SIZE;
-    int remainSize = message.length() - messageStartIndex;
+    if (!tud_hid_ready()) {
+        return;
+    }
+
+    uint8_t buffer[CUSTOM_REPORT_SIZE] = {0};
+
+    if (sendingIndex == 0) {
+        sendingMessage = debugPrintMessages.front();
+        debugPrintMessages.pop_front();
+    }
+
+    int messageStartIndex = sendingIndex * DEBUG_MESSAGE_CHUNK_SIZE;
+    int remainSize = sendingMessage.length() - messageStartIndex;
     bool isLast = remainSize <= DEBUG_MESSAGE_CHUNK_SIZE;
     buffer[0] = static_cast<uint8_t>(ResponsePacketType::DebugMessage);
     buffer[1] = isLast ? 0 : 1;
     memcpy(buffer + (sizeof(buffer) - DEBUG_MESSAGE_CHUNK_SIZE),
-           message.c_str() + messageStartIndex,
+           sendingMessage.c_str() + messageStartIndex,
            std::min(DEBUG_MESSAGE_CHUNK_SIZE, remainSize));
     if (isLast) {
-        debugPrintMessages.pop_front();
-        debugPrintMessageSendingIndex = 0;
+        sendingIndex = 0;
     } else {
-        debugPrintMessageSendingIndex++;
+        sendingIndex++;
     }
+    tud_hid_report(CUSTOM_REPORT_ID, buffer, sizeof(buffer));
+}
+
+static void ReplyForSaveSetting(SettingReplyType type, uint8_t errorCode = 0) {
+    uint8_t buffer[CUSTOM_REPORT_SIZE] = {0};
+    buffer[0] = static_cast<uint8_t>(ResponsePacketType::SaveSettingsReply);
+    buffer[1] = static_cast<uint8_t>(type);
+    buffer[2] = errorCode;
     tud_hid_report(CUSTOM_REPORT_ID, buffer, sizeof(buffer));
 }
 
@@ -85,7 +144,34 @@ std::string DumpFlash(uint16_t block) {
     return stream.str();
 }
 
+SettingReplyType
+SettingSaveResultTypeToReplyType(SettingSaveResultType result) {
+    switch (result) {
+    case SettingSaveResultType::Succeeded:
+        return SettingReplyType::Complete;
+
+    case SettingSaveResultType::InvalidSetting:
+        return SettingReplyType::InvalidSetting;
+
+    case SettingSaveResultType::UnknownError:
+    default:
+        return SettingReplyType::Unknown;
+    }
+}
+
 void CustomHidTask() {}
+
+void RegisterSetSettingCallback(SetSettingCallback callback) {
+    setSettingCallback = callback;
+}
+
+void RegisterShowCurrentSettingCallback(ShowCurrentSettingCallback callback) {
+    showCurrentSettingCallback = callback;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// 以下、pico-sdkで決められた名前で定義しなければならない関数郡
+///////////////////////////////////////////////////////////////////////////////
 
 extern "C" {
 void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report,
@@ -156,7 +242,60 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
         }
 
         case RequestPacketType::SaveSettings:
-            // TODO
+            switch (static_cast<SettingPacketType>(buffer[2])) {
+            case SettingPacketType::Header:
+                if (receivedSettingChunkCount == 0 &&
+                    receivingSettingSize == 0) {
+                    uint16_t size = (buffer[4] << 8) | buffer[3];
+                    if (size > sizeof(receivingSettingBuffer) || size == 0) {
+                        ReplyForSaveSetting(
+                            SettingReplyType::InvalidPacketData);
+                    } else {
+                        ReplyForSaveSetting(SettingReplyType::PacketReceived);
+                        receivingSettingSize = size;
+                    }
+                } else {
+                    ReplyForSaveSetting(SettingReplyType::InvalidState);
+                    receivedSettingChunkCount = 0;
+                    receivingSettingSize = 0;
+                }
+                break;
+
+            case SettingPacketType::Data: {
+                if (receivingSettingSize == 0) {
+                    ReplyForSaveSetting(SettingReplyType::InvalidState);
+                    break;
+                }
+                uint8_t packetNumber = buffer[3];
+                if (receivedSettingChunkCount != packetNumber) {
+                    ReplyForSaveSetting(SettingReplyType::InvalidPacketOrder);
+                    receivedSettingChunkCount = 0;
+                    receivingSettingSize = 0;
+                    break;
+                }
+                memcpy(receivingSettingBuffer +
+                           (SETTING_DATA_CHUNK_SIZE * packetNumber),
+                       buffer + 5, SETTING_DATA_CHUNK_SIZE);
+                receivedSettingChunkCount++;
+                if (receivedSettingChunkCount * SETTING_DATA_CHUNK_SIZE >=
+                    receivingSettingSize) {
+                    auto result = setSettingCallback(receivingSettingBuffer,
+                                                     receivingSettingSize);
+                    ReplyForSaveSetting(
+                        SettingSaveResultTypeToReplyType(result.type),
+                        result.errorCode);
+                    receivingSettingSize = 0;
+                    receivedSettingChunkCount = 0;
+                }
+                break;
+            }
+            }
+            break;
+
+        case RequestPacketType::ShowSettings:
+            if (showCurrentSettingCallback != nullptr) {
+                showCurrentSettingCallback();
+            }
             break;
 
         default:

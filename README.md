@@ -3,7 +3,7 @@
 ```sh
 mkdir build
 cd build
-cmake ..
+cmake -DPICO_BOARD=seeed_xiao_rp2040 ..
 make
 # 生成されたファイルの中のsh_controller_xiao_rp2040.uf2を書き込む
 ```
