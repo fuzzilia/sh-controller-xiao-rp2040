@@ -214,14 +214,6 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
     // パケットの一番最初のバイトが実際のreport id
     uint8_t dataReportId = buffer[0];
 
-    {
-        std::ostringstream stream;
-        stream << "Report id = " << dataReportId << std::endl;
-        stream << (int)buffer[1] << " " << (int)buffer[2] << " "
-               << (int)buffer[3] << std::endl;
-        DebugPrint(stream.str());
-    }
-
     if (dataReportId == CUSTOM_REPORT_ID) {
 
         switch (static_cast<RequestPacketType>(buffer[1])) {

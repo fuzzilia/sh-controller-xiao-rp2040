@@ -16,6 +16,7 @@ static const uint16_t STICK_MIN_VALUE = 0x0088;
 
 ////// stored pad state
 static uint8_t padButtonState = 0;
+static int timeoutSuspendCounter = 0;
 static uint16_t stickX = STICK_CENTER_VALUE;
 static uint16_t stickY = STICK_CENTER_VALUE;
 
@@ -77,12 +78,18 @@ void RefreshInput() {
     // DEBUG_PRINT("Refresh");
     // DEBUG_PRINT("Next");
     uint8_t buffer[PAD_PACKET_SIZE];
+    if (timeoutSuspendCounter > 0) {
+        // 一度タイムアウトした後はしばらくお休み
+        timeoutSuspendCounter--;
+        sleep_ms(10);
+    }
     int result = i2c_read_timeout_us(i2c_default, PAD_BORD_ADDRESS, buffer,
                                      PAD_PACKET_SIZE, false, 30000);
     // DEBUG_PRINT("End?");
     if (result == PICO_ERROR_TIMEOUT) {
         DEBUG_PRINT("I2C Timeout");
         ClearInputState();
+        timeoutSuspendCounter = 10;
         return;
     } else if (result == PICO_ERROR_GENERIC) {
         DEBUG_PRINT("I2C GenericError");
@@ -99,8 +106,8 @@ void RefreshInput() {
         buttonState |= buffer[i + 1] << i;
     }
     padButtonState = buttonState;
-    stickX = (buffer[9] << 8) | buffer[10];
-    stickY = (buffer[11] << 8) | buffer[12];
+    stickX = (buffer[8] << 8) | buffer[9];
+    stickY = (buffer[10] << 8) | buffer[11];
 
     // DEBUG_PRINT("End");
 }

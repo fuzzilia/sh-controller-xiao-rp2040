@@ -382,7 +382,7 @@ std::string SHConfig::ToString() const {
     } else {
         stream << "\r\n";
         for (const auto number : m_combination_button_numbers) {
-            stream << "  " << number << "\r\n";
+            stream << "  " << (int)number << "\r\n";
         }
         stream << "\r\n";
     }

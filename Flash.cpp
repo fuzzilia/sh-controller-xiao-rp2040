@@ -20,14 +20,12 @@ static std::vector<KeypadId> validKeypadIds = {
 };
 
 std::unique_ptr<SHConfig> LoadConfig() {
-    return SHConfig::defaultConfig(KeypadId::ShControllerNrf52XiaoL);
-    // if (memcmp(settingArea, fixedPattern, sizeof(fixedPattern))) {
-    //     return std::unique_ptr<SHConfig>(
-    //         new SHConfig(settingArea + sizeof(fixedPattern),
-    //         validKeypadIds));
-    // } else {
-    //     return SHConfig::defaultConfig(KeypadId::ShControllerNrf52XiaoL);
-    // }
+    if (memcmp(settingArea, fixedPattern, sizeof(fixedPattern)) == 0) {
+        return std::unique_ptr<SHConfig>(
+            new SHConfig(settingArea + sizeof(fixedPattern), validKeypadIds));
+    } else {
+        return SHConfig::defaultConfig(KeypadId::ShControllerNrf52XiaoL);
+    }
 }
 
 SettingSaveResult SaveConfig(uint8_t *data, uint16_t size) {

@@ -31,6 +31,28 @@ void SendKeyTask();
 SettingSaveResult OnSaveSettings(uint8_t *buffer, uint16_t size);
 void OnShowSetting();
 
+void PrintStickValueAsBar(std::ostringstream &stream, char center,
+                          float value) {
+    static const float maxValue = 1.2;
+    static const int steps = 12;
+
+    for (int i = 0; i < steps; i++) {
+        if (value < (i + 1 - steps) * (maxValue / steps)) {
+            stream << "-";
+        } else {
+            stream << " ";
+        }
+    }
+    stream << center;
+    for (int i = 0; i < steps; i++) {
+        if (value > i * (maxValue / steps)) {
+            stream << "+";
+        } else {
+            stream << " ";
+        }
+    }
+}
+
 void PrintInput() {
     std::ostringstream stream;
 
@@ -38,6 +60,12 @@ void PrintInput() {
     for (int i = 0; i < 10; i++) {
         stream << ButtonIsOn(i) ? 1 : 0;
     }
+
+    stream << "  ";
+    PrintStickValueAsBar(stream, 'X', StickValue(0, TwoDimension::X));
+    stream << "  ";
+    PrintStickValueAsBar(stream, 'Y', StickValue(0, TwoDimension::Y));
+
     DebugPrint(stream.str());
 }
 
@@ -71,16 +99,13 @@ int main(void) {
 
     uint loopCounter = 0;
     while (1) {
-        // gpio_put(RED_LED_PIN, LED_ON);
-        // sleep_ms(250);
-        // gpio_put(RED_LED_PIN, LED_OFF);
-        // puts("Hello World\n");
-        // sleep_ms(250);
         tud_task();
         RefreshInput();
         CustomHidTask();
         shController->tick(sendingKeys);
         SendKeyTask();
+        tud_task();
+        sleep_ms(10);
 
         // if (loopCounter % 30 == 0) {
         //     PrintInput();
