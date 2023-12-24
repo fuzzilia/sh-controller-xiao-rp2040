@@ -127,7 +127,6 @@ SettingSaveResult OnSaveSettings(uint8_t *buffer, uint16_t size) {
     if (result.type == SettingSaveResultType::Succeeded) {
         delete shController;
         auto config = LoadConfig();
-        DebugPrint(config->ToString());
         shController = new SHController(std::move(config), ButtonIsOn,
                                         StickValue, nullptr);
     }
