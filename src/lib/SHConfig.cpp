@@ -373,6 +373,21 @@ SHConfig::SHConfig(KeypadId keyapdId)
     m_configs_by_combination.push_back(std::move(configs));
 }
 
+float SHConfig::StickRotateOffset(uint16_t index) const {
+    switch (m_keypad_id) {
+    case KeypadId::ShControllerNrf52XiaoL:
+    case KeypadId::ShControllerNrf52XiaoSenseL:
+        return 0.45;
+
+    case KeypadId::ShControllerNrf52XiaoR:
+    case KeypadId::ShControllerNrf52XiaoSenseR:
+        return 0.82;
+
+    default:
+        return 0.0;
+    }
+}
+
 std::string SHConfig::ToString() const {
     std::ostringstream stream;
 
