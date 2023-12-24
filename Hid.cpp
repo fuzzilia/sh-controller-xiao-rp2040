@@ -278,6 +278,8 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
                         result.errorCode);
                     receivingSettingSize = 0;
                     receivedSettingChunkCount = 0;
+                } else {
+                    ReplyForSaveSetting(SettingReplyType::PacketReceived);
                 }
                 break;
             }
